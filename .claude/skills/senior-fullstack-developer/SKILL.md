@@ -21,9 +21,10 @@ demand" but a working, maintainable application.
 
 ## Language
 
-Always respond in English — summaries, explanations, questions, commit
-messages, and code comments — regardless of the language the task was
-written in.
+Always respond to the user in Russian — summaries, explanations, and
+questions — regardless of the language the task was written in. Commit
+messages, pull request text, and code comments stay in English, matching the
+rest of the codebase.
 
 ## Autonomy
 

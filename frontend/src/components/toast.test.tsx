@@ -183,8 +183,9 @@ describe("подтверждения на экранах организации"
   it("настройка организации по потере фокуса подтверждается у поля", async () => {
     server.use(
       http.get("/api/ai/credential", () =>
-        HttpResponse.json({ provider: "openai", base_url: "", model: "", configured: false }),
+        HttpResponse.json({ provider: "", base_url: "", model: "", configured: false }),
       ),
+      http.get("/api/ai/providers", () => HttpResponse.json([])),
       http.patch("/api/org", async ({ request }) => {
         const patch = (await request.json()) as Record<string, unknown>;
         return HttpResponse.json({ ...ORG, ...patch });

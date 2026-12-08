@@ -169,8 +169,10 @@ client-ready PDF.
 
 ### AI-assisted project intake
 
-Connect an organization to any OpenAI-compatible chat endpoint — a hosted provider or a
-self-hosted model (llama.cpp, vLLM) — with your own key. The intake flow is a fixed
+Connect an organization to an LLM with your own key: pick a provider (OpenRouter, OpenAI,
+Google Gemini, Groq, Mistral, xAI), enter the key, choose a model from the list the key can
+reach, and check the connection with one click. Any other OpenAI-compatible endpoint — a
+hosted provider or a self-hosted model (llama.cpp, vLLM) — connects by its address. The intake flow is a fixed
 pipeline: **interview → summary → draft → apply**. The model asks structured questions
 covering configurable required topics (goal, scope, deadline, people, constraints, what is
 done, what is out of scope), produces a summary you can edit, drafts categories and tasks

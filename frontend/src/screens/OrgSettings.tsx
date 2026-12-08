@@ -1,12 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
 
-import { AI_CREDENTIAL_QUERY_KEY, readCredential, saveCredential } from "../api/ai";
 import { errorKey } from "../api/errors";
 import { ORG_QUERY_KEY, checkOrgSlug, organization, updateOrganization } from "../api/org";
 import type { Organization, OrganizationSettings } from "../api/org";
 import { SaveMark, SelectField, TextField, useFieldSaves } from "../components/autosave";
-import { useToast } from "../components/toast";
 import { SUPPORTED_LOCALES } from "../i18n";
 import { useLocale } from "../i18n/LocaleProvider";
 import {
@@ -15,6 +12,7 @@ import {
   WorkingDaysField,
   parseThresholdDays,
 } from "../settings/fields";
+import { LlmConnection } from "./LlmConnection";
 
 /**
  * Level 2 of the settings: the defaults every project in the organization inherits.
@@ -186,110 +184,5 @@ export function OrgSettings() {
         </p>
       </section>
     </>
-  );
-}
-
-/**
- * The LLM connection: the provider, the address, the model, the key.
- *
- * The key is never handed out — only a "configured" flag. So an empty key field means "keep the
- * previous one": demanding it when editing the address would mean demanding the impossible,
- * because the person has nowhere to take it from.
- */
-function LlmConnection({ readOnly }: { readOnly: boolean }) {
-  const { t } = useLocale();
-  const queryClient = useQueryClient();
-  const showToast = useToast();
-  const [key, setKey] = useState("");
-
-  const credential = useQuery({
-    queryKey: AI_CREDENTIAL_QUERY_KEY,
-    queryFn: readCredential,
-    retry: false,
-  });
-
-  const save = useMutation({
-    mutationFn: saveCredential,
-    onSuccess: (result) => {
-      queryClient.setQueryData(AI_CREDENTIAL_QUERY_KEY, result);
-      setKey("");
-      // The key field is cleared on success — and without a toast this clearing reads as "the input
-      // was not accepted", exactly the opposite of what it means.
-      showToast({ message: t("common.saved") });
-    },
-  });
-
-  // A 403 refusal here is not a breakage: a non-owner simply does not see this block.
-  if (credential.error || !credential.data) return null;
-  const current = credential.data;
-
-  return (
-    <form
-      className="settings__fieldset"
-      onSubmit={(event) => {
-        event.preventDefault();
-        const form = new FormData(event.currentTarget as HTMLFormElement);
-        save.mutate({
-          provider: String(form.get("llm-provider") ?? "openai"),
-          base_url: String(form.get("llm-base-url") ?? ""),
-          model: String(form.get("llm-model") ?? ""),
-          api_key: key,
-        });
-      }}
-    >
-      <h2>{t("settings.llm.title")}</h2>
-      <p className="muted">{t("settings.llm.hint")}</p>
-
-      <p className="field">
-        <label htmlFor="llm-provider">{t("settings.llm.provider")}</label>
-        <input
-          id="llm-provider"
-          name="llm-provider"
-          defaultValue={current.provider || "openai"}
-          disabled={readOnly}
-        />
-      </p>
-
-      <p className="field">
-        <label htmlFor="llm-base-url">{t("settings.llm.base_url")}</label>
-        <input
-          id="llm-base-url"
-          name="llm-base-url"
-          defaultValue={current.base_url}
-          disabled={readOnly}
-        />
-      </p>
-
-      <p className="field">
-        <label htmlFor="llm-model">{t("settings.llm.model")}</label>
-        <input id="llm-model" name="llm-model" defaultValue={current.model} disabled={readOnly} />
-      </p>
-
-      <p className="field">
-        <label htmlFor="llm-key">{t("settings.llm.key")}</label>
-        <span className="muted">
-          {current.configured ? t("settings.llm.key_set") : t("settings.llm.key_missing")}
-        </span>
-        <input
-          id="llm-key"
-          name="llm-key"
-          type="password"
-          autoComplete="off"
-          value={key}
-          disabled={readOnly}
-          onChange={(event) => setKey(event.target.value)}
-        />
-      </p>
-
-      {save.error !== null && (
-        <p className="error" role="alert">
-          {t(errorKey(save.error))}
-        </p>
-      )}
-
-      <button type="submit" disabled={readOnly || save.isPending}>
-        {t("settings.llm.save")}
-      </button>
-    </form>
   );
 }

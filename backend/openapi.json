@@ -217,6 +217,19 @@
         "title": "Body_undo_whole_batch_api_projects__project_id__batches__batch_id__undo_post",
         "type": "object"
       },
+      "CheckOut": {
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "title": "CheckOut",
+        "type": "object"
+      },
       "CommentIn": {
         "properties": {
           "body": {
@@ -261,17 +274,42 @@
         "title": "CommentsIn",
         "type": "object"
       },
+      "ConnectionIn": {
+        "additionalProperties": false,
+        "description": "What names a connection before a model is chosen: where, and with which key.",
+        "properties": {
+          "api_key": {
+            "default": "",
+            "maxLength": 500,
+            "title": "Api Key",
+            "type": "string"
+          },
+          "base_url": {
+            "default": "",
+            "maxLength": 300,
+            "title": "Base Url",
+            "type": "string"
+          },
+          "provider": {
+            "$ref": "#/components/schemas/LlmProviderKind",
+            "default": "custom"
+          }
+        },
+        "title": "ConnectionIn",
+        "type": "object"
+      },
       "CredentialIn": {
         "additionalProperties": false,
         "properties": {
           "api_key": {
             "default": "",
+            "maxLength": 500,
             "title": "Api Key",
             "type": "string"
           },
           "base_url": {
+            "default": "",
             "maxLength": 300,
-            "minLength": 1,
             "title": "Base Url",
             "type": "string"
           },
@@ -282,14 +320,11 @@
             "type": "string"
           },
           "provider": {
-            "default": "openai",
-            "maxLength": 32,
-            "title": "Provider",
-            "type": "string"
+            "$ref": "#/components/schemas/LlmProviderKind",
+            "default": "custom"
           }
         },
         "required": [
-          "base_url",
           "model"
         ],
         "title": "CredentialIn",
@@ -702,8 +737,15 @@
             "type": "integer"
           },
           "spec_max_chars": {
-            "title": "Spec Max Chars",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Spec Max Chars"
           }
         },
         "required": [
@@ -712,6 +754,20 @@
         ],
         "title": "LimitsOut",
         "type": "object"
+      },
+      "LlmProviderKind": {
+        "description": "Which LLM service an organization is connected to.\n\nEach is an OpenAI-compatible API; what differs between them is the address\nand a few request details, held in `app/ai/catalog.py`. `custom` is the same\nprotocol at an address the organization types itself.",
+        "enum": [
+          "openrouter",
+          "openai",
+          "google",
+          "groq",
+          "mistral",
+          "xai",
+          "custom"
+        ],
+        "title": "LlmProviderKind",
+        "type": "string"
       },
       "LoginIn": {
         "properties": {
@@ -785,6 +841,24 @@
           "role"
         ],
         "title": "MemberRoleIn",
+        "type": "object"
+      },
+      "ModelOut": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "ModelOut",
         "type": "object"
       },
       "OrganizationOut": {
@@ -1581,6 +1655,35 @@
           }
         },
         "title": "ProposalTaskPatch",
+        "type": "object"
+      },
+      "ProviderOut": {
+        "properties": {
+          "base_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Url"
+          },
+          "id": {
+            "$ref": "#/components/schemas/LlmProviderKind"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "base_url"
+        ],
+        "title": "ProviderOut",
         "type": "object"
       },
       "PublicAddDependency": {
@@ -2567,7 +2670,6 @@
           },
           "spec": {
             "default": "",
-            "maxLength": 1000000,
             "title": "Spec",
             "type": "string"
           }
@@ -2913,6 +3015,56 @@
         ]
       }
     },
+    "/api/ai/credential/check": {
+      "post": {
+        "description": "One real request to the saved connection — the same kind the interview makes.\n\nListing models proves the key; it does not prove that this model answers in\na schema, and that is what every AI step here stands on. A model that\ncannot is better found now, in settings, than in the middle of an interview.\nThe request goes through the same gates as any other and is counted against\nthe same budget: it is a model call like any other.",
+        "operationId": "check_credential_api_ai_credential_check_post",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "planora_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Planora Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CheckOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Check Credential",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
     "/api/ai/limits": {
       "get": {
         "description": "The ceilings of a specification — so that the screen refuses a file before sending it.",
@@ -2958,6 +3110,124 @@
           }
         },
         "summary": "Read Limits",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
+    "/api/ai/models": {
+      "post": {
+        "description": "The models the typed (or stored) key can reach at the chosen provider.\n\nA POST although it reads: the key rides in the body, and a key in a query\nstring is a key in every access log on the way.",
+        "operationId": "read_models_api_ai_models_post",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "planora_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Planora Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConnectionIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ModelOut"
+                  },
+                  "title": "Response Read Models Api Ai Models Post",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read Models",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
+    "/api/ai/providers": {
+      "get": {
+        "description": "The providers the connection form offers, in the catalogue's order.",
+        "operationId": "read_providers_api_ai_providers_get",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "planora_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Planora Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ProviderOut"
+                  },
+                  "title": "Response Read Providers Api Ai Providers Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read Providers",
         "tags": [
           "ai"
         ]

@@ -27,8 +27,9 @@ function orgFixtures(role = "owner", settings: Patch = {}) {
     // The LLM connection block lives on this same screen: without an answer about the key it
     // is simply not drawn, but the request goes out anyway.
     http.get("/api/ai/credential", () =>
-      HttpResponse.json({ provider: "openai", base_url: "", model: "", configured: false }),
+      HttpResponse.json({ provider: "", base_url: "", model: "", configured: false }),
     ),
+    http.get("/api/ai/providers", () => HttpResponse.json([])),
     http.patch("/api/org", async ({ request }) => {
       const patch = (await request.json()) as Patch;
       patches.push(patch);

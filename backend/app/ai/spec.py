@@ -36,6 +36,9 @@ class SpecError(Exception):
 #: router that serves it and the body-size middleware that gives it a larger
 #: ceiling than every other route.
 UPLOAD_PATH = "/api/ai/spec/extract"
+#: The path a session starts on. Its body carries the specification's text, so
+#: the middleware gives it the same ceiling as the file the text came from.
+START_PATH = "/api/ai/sessions"
 
 _WORD_NAMESPACE = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 _DOCUMENT_MEMBER = "word/document.xml"
@@ -43,11 +46,36 @@ _DOCUMENT_MEMBER = "word/document.xml"
 #: pages is a few megabytes of XML; beyond this it is not a document but a bomb.
 _MAX_DOCUMENT_XML_BYTES = 30_000_000
 _MAX_PDF_PAGES = 300
-#: How far past the text ceiling extraction keeps going before giving up. The
-#: text is returned even when it is over the ceiling, so that a person can trim
-#: it in the field — but not when it is several times over: that much text is
-#: megabytes sent to a browser field nobody will trim by hand.
+#: How far past a configured text ceiling extraction keeps going before giving
+#: up. The text is returned even when it is over the ceiling, so that a person
+#: can trim it in the field — but not when it is several times over: that much
+#: text is megabytes sent to a browser field nobody will trim by hand.
 _OVERSHOOT = 3
+
+
+def max_chars() -> int | None:
+    """The installation's own ceiling on the text, or None when it sets none."""
+    return get_settings().ai_max_spec_chars or None
+
+
+def _start_ceiling() -> int:
+    """The longest text a session accepts.
+
+    With no ceiling configured the text is still bounded, by what the largest
+    accepted file can hold (a character is at least a byte): a .docx or a PDF is
+    compressed, and a small file must not unpack into a text no plain file of
+    the allowed size could carry.
+    """
+    settings = get_settings()
+    return settings.ai_max_spec_chars or settings.ai_max_spec_bytes
+
+
+def _extraction_ceiling() -> int:
+    settings = get_settings()
+    if settings.ai_max_spec_chars:
+        return settings.ai_max_spec_chars * _OVERSHOOT
+    # Nothing to trim towards: past this the text could not start a session.
+    return settings.ai_max_spec_bytes
 
 
 def extract(filename: str, data: bytes) -> str:
@@ -68,7 +96,7 @@ def extract(filename: str, data: bytes) -> str:
         # nothing in it to read. A distinct code, because the remedy is distinct —
         # paste the text by hand.
         raise SpecError("spec_empty")
-    if len(text) > get_settings().ai_max_spec_chars * _OVERSHOOT:
+    if len(text) > _extraction_ceiling():
         raise SpecError("spec_too_long")
     return text
 
@@ -94,7 +122,7 @@ def checked(text: str) -> str:
     complete.
     """
     text = clean(text)
-    if len(text) > get_settings().ai_max_spec_chars:
+    if len(text) > _start_ceiling():
         raise SpecError("spec_too_long")
     return text
 
@@ -163,7 +191,7 @@ def _from_pdf(data: bytes) -> str:
     from pypdf import PdfReader
     from pypdf.errors import PyPdfError
 
-    ceiling = get_settings().ai_max_spec_chars * _OVERSHOOT
+    ceiling = _extraction_ceiling()
     pages: list[str] = []
     total = 0
     try:

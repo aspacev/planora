@@ -95,7 +95,7 @@ test files with 781 tests. One Alembic head, 29 migrations.
 | `proposals.py` | Quote sections/items, stages, `build_from_plan`, `push_preview`, `push_to_plan` (through mutations, one batch), role/rate suggestions. |
 | `scorecard.py` | Metrics `overdue_tasks`, `finish_drift`, `scope_growth`, `date_shifts`, `close_rate`, `stale_in_progress`, `data_quality`, `team_pace`; ISO weeks in the project timezone; lazy weekly commit on GET; alerts; drill-down tasks. No scheduler anywhere. |
 | `export/` | `document.py` builds one localized, permission-trimmed snapshot read by both renderers; `xlsx.py` (openpyxl); `pdf.py` (reportlab canvas, vector Gantt); `proposal_pdf.py` (client document); `budget.py` page/zoom budget (mirrored by `frontend/src/export/pageBudget.ts`); `labels.py` + `labels/{az,en,ru}.json`; `theme.py` colours copied from the frontend CSS; `fonts/` Inter. |
-| `ai/` | `credentials.py`, `provider.py` (`LlmProvider` protocol, `HttpProvider`, `RecordedProvider`), `netguard.py` (SSRF), `schemas.py` (model output validation), `intake.py` (interview → summary → draft → apply; split task), `usage.py` (daily token budget, `MeteredProvider`). Topics come from `config/intake_topics.yml`. |
+| `ai/` | `catalog.py` (the list of LLM providers — OpenRouter, OpenAI, Google Gemini, Groq, Mistral, xAI, custom address — with each one's base URL and request quirks, and `list_models`), `credentials.py` (a stored key applies only to the address it was typed for), `provider.py` (`LlmProvider` protocol, `HttpProvider`, `RecordedProvider`), `netguard.py` (SSRF), `schemas.py` (model output validation), `intake.py` (interview → summary → draft → apply; split task), `usage.py` (daily token budget, `MeteredProvider`). Topics come from `config/intake_topics.yml`. |
 
 ### HTTP layer — `backend/app/api/`
 
@@ -118,7 +118,7 @@ the public page (two visibility flags, one assembly).
 | `share_routes.py` | `/api/projects/{id}/share` | GET, POST (issue), `rotate`, PATCH (comments on/off), DELETE. |
 | `public_routes.py` | `/api/public/{org_slug}/{project_slug}` | State, comments, counts, guest comment, `export.xlsx/pdf`. No session; every refusal is 404 `link_not_found`. |
 | `live_routes.py` | `/api/projects/{id}/live` | WebSocket; Origin-checked handshake; per-socket visibility of notes. |
-| `ai_routes.py` | `/api/ai` | `credential`, `sessions` and their `answers` / `summary` / `draft` / `apply`, `tasks/{id}/split` (+ `/apply`). |
+| `ai_routes.py` | `/api/ai` | `providers`, `credential` (+ `/check`: one real schema request), `models` (POST, lists what a key can reach), `sessions` and their `answers` / `summary` / `draft` / `apply`, `tasks/{id}/split` (+ `/apply`). |
 | `admin_routes.py` | `/api/admin/users` | Director only. |
 
 `backend/openapi.json` is the committed snapshot of `app.openapi()`;
@@ -141,7 +141,8 @@ last_active_at → `b4e7a2c9d3f1` scorecard → `342f2b35de69` jira →
 `12c30f757a97` jira push due date (both undone by the last one) → `a1b2c3d4e5f6` scorecard signal cleanup →
 `c4d8e2f1a9b7` proposal status + plan links → `d5e8f1a2b3c4` task risk →
 `e7a3c9b1d4f2` project undo floor →
-**`f4b8d2c6a1e9` drop jira integration (head)**. A new migration sets `down_revision` to the current head — confirm
+`f4b8d2c6a1e9` drop jira integration →
+**`a9c2e4f6b8d1` LLM provider kinds (head)**. A new migration sets `down_revision` to the current head — confirm
 it with `uv run alembic heads` rather than trusting this list.
 
 ## Frontend — `frontend/src/`
@@ -168,7 +169,7 @@ Behind `RequireAuth`: `/` → `/projects`; `/projects`; `/my-tasks`;
 |---|---|
 | `api/` | `client.ts`: `request<T>()`, `requestFile()`, `ApiError { code, status, hints }` (hints from `X-Shift-*` headers), `saveFile`. One wrapper per resource: `auth`, `org`, `projects`, `revisions`, `comments`, `proposal`, `scorecard`, `share`, `public`, `export`, `invitations`, `ai`, `admin`, `config`. `errors.ts` = explicit list of error codes that have a translation. `schema.d.ts` generated. |
 | `auth/` | `AuthProvider` (three states: checking / signed in / anonymous), `RequireAuth`, `afterAuth` (where to land), `invite` (pending-invite handoff), `permissions.ts` (`roleCanWrite`, `roleCanReadProposal`, `useCanWrite`, `useOrgRole` — mirrors the server matrix for *showing* controls only), `verificationNotice`. |
-| `screens/` | One file per route: `Login`, `Register`, `ForgotPassword`, `ResetPassword`, `VerifyEmail`, `Invite`, `Projects`, `MyTasks`, `Project` (tabs: chart / proposal / scorecard / history), `ProjectSettings`, `PublicProject`, `Settings` (+ `OrgSettings`, `Members`, `Profile`), `Admin`, `AiIntake`; `ShareDialog`, `CategoryForm`; `projectStates.ts` (list + per-project state queries shared by Projects and My tasks). |
+| `screens/` | One file per route: `Login`, `Register`, `ForgotPassword`, `ResetPassword`, `VerifyEmail`, `Invite`, `Projects`, `MyTasks`, `Project` (tabs: chart / proposal / scorecard / history), `ProjectSettings`, `PublicProject`, `Settings` (+ `OrgSettings`, `LlmConnection` — provider → key → model form, `Members`, `Profile`), `Admin`, `AiIntake`; `ShareDialog`, `CategoryForm`; `projectStates.ts` (list + per-project state queries shared by Projects and My tasks). |
 | `gantt/` | The hand-built chart. Pure math: `scale.ts` (zoom levels, `DAY_WIDTH`), `timescale.ts` (ISO-string dates ↔ pixels, no `Date` objects), `relative.ts` (Day N axis), `columns.ts` (pinned table columns), `motion.ts`, `edgeScroll.ts`. Components: `Gantt`, `Grid`, `Header`, `Row`, `Cells`, `Arrows` (dependency elbows), `BarTip`, `NewTaskRow`, `RowMenu`, `AssignMenu`, `ViewControls`, `BottomActions`, `UndoMove`. Hooks: `useDragDates`, `useDragCategory`, `useLinkDrag`, `useReorder`, `useBarMotion`, `useGanttView`, `useViewportFit`, `useLaneWidth`, `useQuickTask`, `useQuickCategory`, `useTruncatedTitle`, `scalePreference`. |
 | `project/` | Everything around the chart: `useProjectMutation` (the single optimistic write path: snapshot → show → send → roll back or refetch; handles `reason_required`), `optimistic.ts` (state transforms, no calendar math), `useUndo`, `UndoHotkey`, `baseline.ts` (deviation rule mirrored from the server), `ShiftReason`, `PlanApproval`, `PlanChangesPanel` + `planChanges.ts`, `PlanSummary` + `summary.ts`, `progress.ts` (duration-weighted readiness), `verdict.ts` (overdue vs. past-deadline), `ProjectHead`, `ProjectBar`, `ProjectHistory`, `DependencyNudge`, `StartDateDialog`, `SharePanel`, `ShareControls`, `categoryColors`, `useDeleteProject`. |
 | `task/` | `TaskPanel` (the task card: fields, dependencies, tabs), `Comments`, `History`, `TaskProgress`, `formatEvent.ts` (journal entry → localized phrase), `fields`, `PanelSection`. |

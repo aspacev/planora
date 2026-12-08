@@ -130,6 +130,27 @@ class ProposalStatus(StrEnum):
 PROPOSAL_STATUSES: tuple[str, ...] = tuple(status.value for status in ProposalStatus)
 
 
+class LlmProviderKind(StrEnum):
+    """Which LLM service an organization is connected to.
+
+    Each is an OpenAI-compatible API; what differs between them is the address
+    and a few request details, held in `app/ai/catalog.py`. `custom` is the same
+    protocol at an address the organization types itself.
+    """
+
+    OPENROUTER = "openrouter"
+    OPENAI = "openai"
+    GOOGLE = "google"
+    GROQ = "groq"
+    MISTRAL = "mistral"
+    XAI = "xai"
+    CUSTOM = "custom"
+
+
+# By the same technique as CRITICALITY_LEVELS.
+LLM_PROVIDER_KINDS: tuple[str, ...] = tuple(kind.value for kind in LlmProviderKind)
+
+
 def _uuid_pk() -> Mapped[uuid.UUID]:
     return mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
 
@@ -778,12 +799,20 @@ class OrgLlmCredential(Base):
     """
 
     __tablename__ = "org_llm_credentials"
+    __table_args__ = (
+        CheckConstraint(
+            "provider IN (" + ", ".join(f"'{kind}'" for kind in LLM_PROVIDER_KINDS) + ")",
+            name="ck_org_llm_credentials_provider",
+        ),
+    )
 
     id: Mapped[uuid.UUID] = _uuid_pk()
     org_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("organizations.id", ondelete="CASCADE"), unique=True
     )
-    provider: Mapped[str] = mapped_column(String(32), default="openai")
+    provider: Mapped[str] = mapped_column(String(32), default=LlmProviderKind.CUSTOM.value)
+    #: Stored for a listed provider too, although the catalogue knows it: the
+    #: key was entered for this very address, and the row says so by itself.
     base_url: Mapped[str] = mapped_column(String(300))
     model: Mapped[str] = mapped_column(String(100))
     encrypted_key: Mapped[str] = mapped_column(Text)

@@ -58,16 +58,40 @@ export function readCredential(): Promise<LlmCredential> {
   return request<LlmCredential>("/api/ai/credential");
 }
 
-export function saveCredential(payload: {
-  provider?: string;
-  base_url: string;
-  model: string;
-  api_key: string;
-}): Promise<LlmCredential> {
+/** What names a connection before a model is chosen. An empty key means the stored one. */
+export type LlmConnectionInput = { provider: string; base_url: string; api_key: string };
+
+export function saveCredential(
+  payload: LlmConnectionInput & { model: string },
+): Promise<LlmCredential> {
   return request<LlmCredential>("/api/ai/credential", {
     method: "PUT",
     body: JSON.stringify(payload),
   });
+}
+
+export const AI_PROVIDERS_QUERY_KEY = ["ai", "providers"] as const;
+
+/** `name` is empty and `base_url` is null for the provider whose address is typed by hand. */
+export type LlmProviderOption = { id: string; name: string; base_url: string | null };
+
+export function readProviders(): Promise<LlmProviderOption[]> {
+  return request<LlmProviderOption[]>("/api/ai/providers");
+}
+
+export type LlmModel = { id: string; name: string };
+
+/** The models the key can reach. A POST although it reads: the key must not ride in a URL. */
+export function listModels(connection: LlmConnectionInput): Promise<LlmModel[]> {
+  return request<LlmModel[]>("/api/ai/models", {
+    method: "POST",
+    body: JSON.stringify(connection),
+  });
+}
+
+/** One real request to the saved connection; resolves when the model answered in a schema. */
+export function checkCredential(): Promise<{ ok: boolean }> {
+  return request<{ ok: boolean }>("/api/ai/credential/check", { method: "POST" });
 }
 
 /** `spec` is the text of a specification to start from; empty — a plain interview. */

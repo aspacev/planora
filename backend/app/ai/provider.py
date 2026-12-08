@@ -30,7 +30,9 @@ class _NoRedirects(urllib.request.HTTPRedirectHandler):
         return None
 
 
-_opener = urllib.request.build_opener(_NoRedirects())
+#: The one way out to a provider: every outbound request of the AI module goes
+#: through it, so none of them follows a redirect.
+opener = urllib.request.build_opener(_NoRedirects())
 
 
 class LlmError(Exception):
@@ -44,6 +46,23 @@ class LlmError(Exception):
     def __init__(self, code: str, message: str):
         super().__init__(message)
         self.code = code
+
+
+#: What a provider's refusal means to the person looking at the screen. The
+#: statuses are the protocol's own and mean the same at every provider; the
+#: remedies differ — another key, a top-up, another model, a minute's wait — and
+#: one code for all of them left the person guessing which.
+_REFUSALS = {
+    401: "llm_key_rejected",
+    403: "llm_key_rejected",
+    402: "llm_no_credit",
+    404: "llm_model_not_found",
+    429: "llm_rate_limited",
+}
+
+
+def refusal(status: int) -> LlmError:
+    return LlmError(_REFUSALS.get(status, "llm_refused"), f"модель ответила {status}")
 
 
 class LlmProvider(Protocol):
@@ -61,11 +80,21 @@ class HttpProvider:
     reason: a client would tie to one cloud what was promised to be open.
     """
 
-    def __init__(self, *, base_url: str, model: str, api_key: str, timeout: int):
+    def __init__(
+        self,
+        *,
+        base_url: str,
+        model: str,
+        api_key: str,
+        timeout: int,
+        extra_body: dict | None = None,
+    ):
         self._url = base_url.rstrip("/") + "/chat/completions"
         self._model = model
         self._key = api_key
         self._timeout = timeout
+        #: What a particular provider needs on top of the protocol (see catalog).
+        self._extra_body = extra_body or {}
 
     def generate(self, messages: list[dict], schema: dict) -> tuple[dict, int]:
         payload = json.dumps(
@@ -80,6 +109,7 @@ class HttpProvider:
                     "type": "json_schema",
                     "json_schema": {"name": "planora", "schema": schema, "strict": True},
                 },
+                **self._extra_body,
             }
         ).encode()
         request = urllib.request.Request(
@@ -98,10 +128,10 @@ class HttpProvider:
 
         ensure_public_https(self._url)
         try:
-            with _opener.open(request, timeout=self._timeout) as response:
+            with opener.open(request, timeout=self._timeout) as response:
                 body = json.loads(response.read())
         except urllib.error.HTTPError as error:
-            raise LlmError("llm_refused", f"модель ответила {error.code}") from error
+            raise refusal(error.code) from error
         except (urllib.error.URLError, OSError) as error:
             raise LlmError("llm_unreachable", str(error)) from error
         except json.JSONDecodeError as error:

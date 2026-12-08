@@ -21,8 +21,17 @@ sync, an issue-tracker import. This doc walks through it in detail.
 - **`backend/app/ai/credentials.py`** — `save_credential()` /
   `credential()` / `provider_for()`. Notice the save-time UX detail: an
   **empty key on update means "keep the existing one"** — the key is never
-  sent back to the client to prefill a form, so re-saving the base URL alone
-  can't require re-typing the secret.
+  sent back to the client to prefill a form, so changing the model can't
+  require re-typing the secret. The stored key is reused **only while the
+  address stays the same**: kept across a change of address, it would let any
+  owner point the connection at their own server and read the key there.
+- **`backend/app/ai/catalog.py`** — the providers a person picks from
+  (`LlmProviderKind` → base URL, model-list query, extra request fields). A
+  listed provider's address comes from here, never from the client.
+  `list_models()` asks `GET <base>/models` with the typed or stored key so
+  the form can offer models before anything is saved; `POST
+  /api/ai/credential/check` then makes one real schema request, because a
+  valid key does not prove the chosen model answers in a schema.
 - **`backend/app/ai/provider.py`** — the outbound-call side, behind a
   `Protocol`:
   ```python

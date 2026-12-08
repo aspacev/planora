@@ -1283,6 +1283,15 @@ input[type="checkbox"] {
 }
 
 .fieldset legend,
+/* The buttons of a form that is saved by a button: side by side, and wrapping on
+   a narrow screen rather than squeezing their captions. */
+.settings__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-8);
+  margin: 0;
+}
+
 .settings__fieldset legend {
   padding: 0 var(--space-6);
   color: var(--text-muted);

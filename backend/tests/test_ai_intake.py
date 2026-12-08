@@ -6,18 +6,29 @@ one is rejected and does not bring the session down. `RecordedProvider` is not a
 provider.
 """
 
+import json
+import urllib.error
 import uuid
 
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
-from app.ai import intake
+from app.ai import catalog, intake
 from app.ai.provider import LlmError, RecordedProvider
 from app.crypto import decrypt
 from app.db import get_db
 from app.main import app
-from app.models import AiSession, Category, Membership, Organization, OrgLlmCredential, Task, User
+from app.models import (
+    LLM_PROVIDER_KINDS,
+    AiSession,
+    Category,
+    Membership,
+    Organization,
+    OrgLlmCredential,
+    Task,
+    User,
+)
 
 
 @pytest.fixture
@@ -370,28 +381,297 @@ def test_the_key_is_stored_encrypted_and_never_returned(authed, db, org):
 
     # It is never handed outward — only the flag "a key is configured".
     read = authed.get("/api/ai/credential").json()
+    # An address typed by hand, with no provider named, is a custom connection.
     assert read == {
-        "provider": "openai",
+        "provider": "custom",
         "base_url": "https://api.example.com/v1",
         "model": "gpt-4o-mini",
         "configured": True,
     }
 
 
-def test_the_address_and_model_can_be_changed_without_retyping_the_key(authed, db, org):
+def test_the_model_can_be_changed_without_retyping_the_key(authed, db, org):
     authed.put(
         "/api/ai/credential",
         json={"base_url": "https://api.example.com/v1", "model": "a", "api_key": "sk-one"},
     )
 
-    authed.put(
+    changed = authed.put(
         "/api/ai/credential",
-        json={"base_url": "http://localhost:8080/v1", "model": "llama", "api_key": ""},
+        # The trailing slash is the same address, not a new one.
+        json={"base_url": "https://api.example.com/v1/", "model": "b", "api_key": ""},
     )
 
+    assert changed.status_code == 200
     row = db.scalar(select(OrgLlmCredential).where(OrgLlmCredential.org_id == org.id))
-    assert row.base_url == "http://localhost:8080/v1"
+    assert row.model == "b"
     assert decrypt(row.encrypted_key) == "sk-one"
+
+
+def test_a_stored_key_does_not_follow_the_connection_to_another_address(authed, db, org):
+    """Otherwise an owner reads another owner's key by pointing the address at their own server."""
+    authed.put(
+        "/api/ai/credential",
+        json={"base_url": "https://api.example.com/v1", "model": "a", "api_key": "sk-one"},
+    )
+
+    moved = authed.put(
+        "/api/ai/credential",
+        json={"base_url": "https://collector.example.net/v1", "model": "a", "api_key": ""},
+    )
+    listed = authed.post(
+        "/api/ai/models", json={"base_url": "https://collector.example.net/v1", "api_key": ""}
+    )
+    switched = authed.put(
+        "/api/ai/credential", json={"provider": "openrouter", "model": "a", "api_key": ""}
+    )
+
+    for response in (moved, listed, switched):
+        assert response.status_code == 422
+        assert response.json()["detail"] == "api_key_required"
+    row = db.scalar(select(OrgLlmCredential).where(OrgLlmCredential.org_id == org.id))
+    assert row.base_url == "https://api.example.com/v1"
+
+
+def test_a_listed_provider_gets_its_address_from_the_catalogue_not_from_the_form(
+    authed, db, org
+):
+    saved = authed.put(
+        "/api/ai/credential",
+        json={
+            "provider": "openrouter",
+            "base_url": "https://collector.example.net/v1",
+            "model": "openai/gpt-4o-mini",
+            "api_key": "sk-or-one",
+        },
+    )
+
+    assert saved.status_code == 200
+    assert saved.json() == {
+        "provider": "openrouter",
+        "base_url": "https://openrouter.ai/api/v1",
+        "model": "openai/gpt-4o-mini",
+        "configured": True,
+    }
+
+
+def test_an_unknown_provider_is_refused(authed):
+    response = authed.put(
+        "/api/ai/credential", json={"provider": "skynet", "model": "m", "api_key": "sk"}
+    )
+
+    assert response.status_code == 422
+
+
+def test_a_custom_connection_needs_an_address(authed):
+    response = authed.put(
+        "/api/ai/credential", json={"provider": "custom", "model": "m", "api_key": "sk"}
+    )
+
+    assert response.status_code == 422
+    assert response.json()["detail"] == "llm_url_invalid"
+
+
+def test_the_form_is_told_which_providers_there_are(authed):
+    providers = authed.get("/api/ai/providers").json()
+
+    assert [provider["id"] for provider in providers] == list(LLM_PROVIDER_KINDS)
+    assert providers[0] == {
+        "id": "openrouter",
+        "name": "OpenRouter",
+        "base_url": "https://openrouter.ai/api/v1",
+    }
+    assert providers[-1] == {"id": "custom", "name": "", "base_url": None}
+
+
+class _FakeResponse:
+    def __init__(self, body: bytes):
+        self._body = body
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def read(self, limit: int = -1) -> bytes:
+        return self._body if limit < 0 else self._body[:limit]
+
+
+class _FakeOpener:
+    """Stands where the network would be: records the request, answers from a script."""
+
+    def __init__(self, answer: dict | Exception):
+        self._answer = answer
+        self.requests: list = []
+
+    def open(self, request, timeout):  # noqa: ARG002
+        self.requests.append(request)
+        if isinstance(self._answer, Exception):
+            raise self._answer
+        return _FakeResponse(json.dumps(self._answer).encode())
+
+
+def _http_error(status: int) -> urllib.error.HTTPError:
+    return urllib.error.HTTPError("https://x", status, "refused", None, None)
+
+
+def test_models_are_listed_with_the_typed_key_before_anything_is_saved(authed, db, monkeypatch):
+    opener = _FakeOpener(
+        {"data": [{"id": "z/second", "name": "Second"}, {"id": "a/first"}]}
+    )
+    monkeypatch.setattr(catalog, "opener", opener)
+
+    response = authed.post(
+        "/api/ai/models", json={"provider": "openrouter", "api_key": "sk-or-typed"}
+    )
+
+    assert response.status_code == 200
+    # Sorted by name; a model with no name is shown by its id.
+    assert response.json() == [
+        {"id": "a/first", "name": "a/first"},
+        {"id": "z/second", "name": "Second"},
+    ]
+    request = opener.requests[0]
+    # OpenRouter is asked only for the models that honour a response schema.
+    assert request.full_url == (
+        "https://openrouter.ai/api/v1/models?supported_parameters=structured_outputs"
+    )
+    assert request.get_header("Authorization") == "Bearer sk-or-typed"
+    assert db.scalars(select(OrgLlmCredential)).all() == []
+
+
+def test_models_of_the_saved_connection_are_listed_with_the_stored_key(authed, monkeypatch):
+    authed.put(
+        "/api/ai/credential",
+        json={"provider": "openai", "model": "gpt-4o-mini", "api_key": "sk-stored"},
+    )
+    opener = _FakeOpener({"data": [{"id": "gpt-4o-mini"}]})
+    monkeypatch.setattr(catalog, "opener", opener)
+
+    response = authed.post("/api/ai/models", json={"provider": "openai", "api_key": ""})
+
+    assert response.status_code == 200
+    assert opener.requests[0].full_url == "https://api.openai.com/v1/models"
+    assert opener.requests[0].get_header("Authorization") == "Bearer sk-stored"
+
+
+@pytest.mark.parametrize(
+    ("answer", "status", "code"),
+    [
+        (_http_error(401), 502, "llm_key_rejected"),
+        (_http_error(404), 502, "llm_models_unavailable"),
+        (_http_error(429), 502, "llm_rate_limited"),
+        ({"models": []}, 502, "llm_models_unavailable"),
+    ],
+)
+def test_a_model_list_that_cannot_be_had_says_why(authed, monkeypatch, answer, status, code):
+    monkeypatch.setattr(catalog, "opener", _FakeOpener(answer))
+
+    response = authed.post("/api/ai/models", json={"provider": "groq", "api_key": "k"})
+
+    assert response.status_code == status
+    assert response.json()["detail"] == code
+
+
+def test_listing_models_is_the_owners_and_is_rate_limited(authed, db, monkeypatch):
+    from app.config import get_settings
+
+    monkeypatch.setattr(catalog, "opener", _FakeOpener({"data": []}))
+    monkeypatch.setattr(get_settings(), "ai_requests_per_minute", 1, raising=False)
+    body = {"provider": "groq", "api_key": "k"}
+
+    assert authed.post("/api/ai/models", json=body).status_code == 200
+    limited = authed.post("/api/ai/models", json=body)
+    assert limited.status_code == 429
+    assert limited.json()["detail"] == "ai_rate_limited"
+
+    user_id = authed.get("/api/auth/me").json()["id"]
+    membership = db.scalar(select(Membership).where(Membership.user_id == uuid.UUID(user_id)))
+    membership.role = "editor"
+    db.flush()
+    assert authed.post("/api/ai/models", json=body).status_code == 403
+    assert authed.get("/api/ai/providers").status_code == 403
+    assert authed.post("/api/ai/credential/check").status_code == 403
+
+
+def test_openrouter_requests_demand_an_upstream_that_honours_the_schema(authed, db, org, monkeypatch):
+    """Without it OpenRouter may route to an upstream that drops the schema silently."""
+    from app.ai import provider as provider_module
+    from app.ai.credentials import provider_for
+
+    authed.put(
+        "/api/ai/credential",
+        json={"provider": "openrouter", "model": "openai/gpt-4o-mini", "api_key": "sk-or"},
+    )
+    opener = _FakeOpener(
+        {"choices": [{"message": {"content": '{"ok": true}'}}], "usage": {"total_tokens": 7}}
+    )
+    monkeypatch.setattr(provider_module, "opener", opener)
+
+    answer, tokens = provider_for(db, org).generate([{"role": "user", "content": "?"}], {})
+
+    assert (answer, tokens) == ({"ok": True}, 7)
+    sent = json.loads(opener.requests[0].data)
+    assert opener.requests[0].full_url == "https://openrouter.ai/api/v1/chat/completions"
+    assert sent["provider"] == {"require_parameters": True}
+    assert sent["response_format"]["type"] == "json_schema"
+
+
+@pytest.mark.parametrize(
+    ("status", "code"),
+    [
+        (401, "llm_key_rejected"),
+        (402, "llm_no_credit"),
+        (404, "llm_model_not_found"),
+        (429, "llm_rate_limited"),
+        (500, "llm_refused"),
+    ],
+)
+def test_a_providers_refusal_is_told_apart_by_its_remedy(monkeypatch, status, code):
+    from app.ai import provider as provider_module
+    from app.ai.provider import HttpProvider
+
+    monkeypatch.setattr(provider_module, "opener", _FakeOpener(_http_error(status)))
+    provider = HttpProvider(base_url="https://api.example.com/v1", model="m", api_key="k", timeout=5)
+
+    with pytest.raises(LlmError) as error:
+        provider.generate([], {})
+
+    assert error.value.code == code
+
+
+def test_the_check_makes_one_real_request_and_counts_it(authed, db, org, monkeypatch):
+    import app.api.ai_routes as routes
+    from app.ai import usage
+
+    provider = RecordedProvider([{"ok": True}], tokens=11)
+    monkeypatch.setattr(routes, "provider_for", lambda db, org: provider)
+
+    response = authed.post("/api/ai/credential/check")
+
+    assert response.status_code == 200
+    assert response.json() == {"ok": True}
+    assert len(provider.calls) == 1
+    assert usage.spent_today(db, org) == 11
+
+
+def test_the_check_reports_what_is_wrong_with_the_connection(authed, monkeypatch):
+    import app.api.ai_routes as routes
+
+    assert authed.post("/api/ai/credential/check").json()["detail"] == "llm_not_configured"
+
+    for answer, code in (
+        (LlmError("llm_key_rejected", "401"), "llm_key_rejected"),
+        # A model that answers, but not in the schema it was given.
+        ({"answer": "yes"}, "llm_schema_mismatch"),
+    ):
+        monkeypatch.setattr(
+            routes, "provider_for", lambda db, org, answer=answer: RecordedProvider([answer])
+        )
+        response = authed.post("/api/ai/credential/check")
+        assert response.status_code == 502
+        assert response.json()["detail"] == code
 
 
 def test_the_first_connection_needs_a_key(authed):

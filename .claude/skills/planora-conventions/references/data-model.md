@@ -194,7 +194,9 @@ handed over by the team, not downloaded by the client.
   distinguishable ordering.
 - **OrgLlmCredential** — one per org, `encrypted_key` (Fernet via
   `app/crypto.py`), never decrypted for output — see
-  `integration-pattern.md`.
+  `integration-pattern.md`. `provider` is an `LlmProviderKind` held by a
+  CHECK; `base_url` is stored even for a listed provider, because the key is
+  valid only for the address it was entered for.
 - **AiSession** — an in-progress AI intake interview/draft, separate from
   `Project` because nothing is written to a real project until the human
   applies the draft.

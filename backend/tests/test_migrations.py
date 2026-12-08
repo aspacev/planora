@@ -194,3 +194,63 @@ def test_proposal_migration_survives_rows_that_predate_it(migrations_db_url):
             assert conn.scalar(text("SELECT status FROM proposals WHERE id = :proposal"), ids) == "draft"
     finally:
         engine.dispose()
+
+
+#: The migration that turns org_llm_credentials.provider from free text into a list.
+LLM_PROVIDER_KINDS_REVISION = "a9c2e4f6b8d1"
+BEFORE_LLM_PROVIDER_KINDS = "f4b8d2c6a1e9"
+
+
+def test_llm_provider_migration_names_existing_connections_by_their_address(migrations_db_url):
+    """The old column said 'openai' whatever the address was, so the address decides.
+
+    A connection at a listed provider's address becomes that provider; any other
+    becomes 'custom' — and none of them may be left with a value the new CHECK
+    refuses, or the upgrade fails on a live database and nowhere else.
+    """
+    config = _alembic_config(migrations_db_url)
+    command.downgrade(config, "base")
+    command.upgrade(config, BEFORE_LLM_PROVIDER_KINDS)
+
+    connections = {
+        "https://openrouter.ai/api/v1/": "openrouter",
+        "https://api.openai.com/v1": "openai",
+        "http://llama.internal:8080/v1": "custom",
+    }
+    engine = create_engine(migrations_db_url)
+    try:
+        with engine.begin() as conn:
+            for index, base_url in enumerate(connections):
+                org_id = uuid.uuid4()
+                conn.execute(
+                    text(
+                        "INSERT INTO organizations (id, name, slug, default_locale, "
+                        "default_timezone, working_days, week_start, holiday_calendar, "
+                        "default_shift_threshold_days, public_sharing_enabled, "
+                        "default_comments_enabled) VALUES (:org, 'Acme', :slug, 'ru', "
+                        "'UTC', 31, 0, '[]', 2, true, true)"
+                    ),
+                    {"org": org_id, "slug": f"acme-{index}"},
+                )
+                conn.execute(
+                    text(
+                        "INSERT INTO org_llm_credentials (id, org_id, provider, base_url, "
+                        "model, encrypted_key) VALUES (:id, :org, 'openai', :base_url, 'm', 'x')"
+                    ),
+                    {"id": uuid.uuid4(), "org": org_id, "base_url": base_url},
+                )
+
+        command.upgrade(config, LLM_PROVIDER_KINDS_REVISION)
+
+        with engine.connect() as conn:
+            rows = conn.execute(
+                text("SELECT base_url, provider FROM org_llm_credentials")
+            ).all()
+        assert {(base_url.rstrip("/"), provider) for base_url, provider in connections.items()} == {
+            tuple(row) for row in rows
+        }
+
+        command.downgrade(config, BEFORE_LLM_PROVIDER_KINDS)
+        command.upgrade(config, "head")
+    finally:
+        engine.dispose()

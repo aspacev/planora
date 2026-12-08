@@ -8,14 +8,29 @@ from sqlalchemy.orm import Session as DbSession
 
 from app.access import Action, can, parse_role
 from app.ai import intake, usage
-from app.ai.credentials import credential, provider_for, save_credential
+from app.ai.catalog import CATALOG
+from app.ai.credentials import (
+    KeyRequired,
+    available_models,
+    credential,
+    provider_for,
+    save_credential,
+)
 from app.ai.provider import LlmError, LlmProvider
 from app.ai.spec import UPLOAD_PATH, SpecError, extract, max_chars
 from app.api.deps import project_granted
 from app.auth import current_user
 from app.config import get_settings
 from app.db import get_db
-from app.models import AiSession, Membership, Organization, Project, Task, User
+from app.models import (
+    AiSession,
+    LlmProviderKind,
+    Membership,
+    Organization,
+    Project,
+    Task,
+    User,
+)
 from app.orgs import current_membership
 from app import throttle
 
@@ -74,15 +89,39 @@ def _refuse(error: Exception) -> HTTPException:
 # --- the LLM connection ------------------------------------------------------
 
 
-class CredentialIn(BaseModel):
+class ProviderOut(BaseModel):
+    id: LlmProviderKind
+    #: The provider's proper name; empty for `custom`, which the screen names itself.
+    name: str
+    #: None — the organization types the address.
+    base_url: str | None
+
+
+@router.get("/providers", response_model=list[ProviderOut])
+def read_providers(membership: Membership = Depends(_admin)):
+    """The providers the connection form offers, in the catalogue's order."""
+    return [
+        ProviderOut(id=spec.kind, name=spec.name, base_url=spec.base_url)
+        for spec in CATALOG.values()
+    ]
+
+
+class ConnectionIn(BaseModel):
+    """What names a connection before a model is chosen: where, and with which key."""
+
     model_config = ConfigDict(extra="forbid")
 
-    provider: str = Field(default="openai", max_length=32)
-    base_url: str = Field(min_length=1, max_length=300)
+    #: `custom` when absent: a client that sends only an address means exactly that.
+    provider: LlmProviderKind = LlmProviderKind.CUSTOM
+    #: Read for `custom` only; a listed provider's address comes from the catalogue.
+    base_url: str = Field(default="", max_length=300)
+    #: Empty means the stored key. The key is never handed outward, and demanding
+    #: it in order to change the model would be demanding the impossible.
+    api_key: str = Field(default="", max_length=500)
+
+
+class CredentialIn(ConnectionIn):
     model: str = Field(min_length=1, max_length=100)
-    #: Empty means keep the previous key. The key is never handed outward, and
-    #: demanding it in order to edit the address would be demanding the impossible.
-    api_key: str = ""
 
 
 class CredentialOut(BaseModel):
@@ -118,18 +157,102 @@ def write_credential(
             org,
             provider=payload.provider,
             base_url=payload.base_url,
-            model=payload.model,
-            api_key=payload.api_key,
+            model=payload.model.strip(),
+            api_key=payload.api_key.strip(),
         )
     except LlmError as error:
         # An unsafe address (not https, a private network) is a form refusal
         # with a code, not a 500 and not a silent save of a hole.
         raise HTTPException(status_code=422, detail=error.code)
-    except ValueError:
+    except KeyRequired:
         raise HTTPException(status_code=422, detail="api_key_required")
     return CredentialOut(
         provider=row.provider, base_url=row.base_url, model=row.model, configured=True
     )
+
+
+class ModelOut(BaseModel):
+    id: str
+    name: str
+
+
+@router.post("/models", response_model=list[ModelOut])
+def read_models(
+    payload: ConnectionIn,
+    membership: Membership = Depends(_admin),
+    db: DbSession = Depends(get_db),
+):
+    """The models the typed (or stored) key can reach at the chosen provider.
+
+    A POST although it reads: the key rides in the body, and a key in a query
+    string is a key in every access log on the way.
+    """
+    settings = get_settings()
+    org = db.get(Organization, membership.org_id)
+    # Each call is an outbound request made on the server's behalf to an address
+    # the form names; the same per-organization rate as the model calls, on a
+    # counter of its own so that looking at a list does not eat the interview's.
+    if not throttle.hit(
+        db,
+        f"ai-models:org:{org.id}",
+        limit=settings.ai_requests_per_minute,
+        window_seconds=60,
+    ):
+        raise HTTPException(status_code=429, detail="ai_rate_limited")
+    db.commit()
+    try:
+        return available_models(
+            db,
+            org,
+            provider=payload.provider,
+            base_url=payload.base_url,
+            api_key=payload.api_key.strip(),
+        )
+    except KeyRequired:
+        raise HTTPException(status_code=422, detail="api_key_required")
+    except LlmError as error:
+        if error.code.startswith("llm_url_"):
+            raise HTTPException(status_code=422, detail=error.code)
+        raise _refuse(error)
+
+
+#: What the check asks the model for. The smallest schema there is: the question
+#: is not what the model answers but whether it answers in a schema at all.
+_CHECK_SCHEMA = {
+    "type": "object",
+    "properties": {"ok": {"type": "boolean"}},
+    "required": ["ok"],
+    "additionalProperties": False,
+}
+
+
+class CheckOut(BaseModel):
+    ok: bool
+
+
+@router.post("/credential/check", response_model=CheckOut)
+def check_credential(
+    membership: Membership = Depends(_admin), db: DbSession = Depends(get_db)
+):
+    """One real request to the saved connection — the same kind the interview makes.
+
+    Listing models proves the key; it does not prove that this model answers in
+    a schema, and that is what every AI step here stands on. A model that
+    cannot is better found now, in settings, than in the middle of an interview.
+    The request goes through the same gates as any other and is counted against
+    the same budget: it is a model call like any other.
+    """
+    provider = _provider(db, db.get(Organization, membership.org_id))
+    try:
+        answer, _ = provider.generate(
+            [{"role": "user", "content": 'Reply with the JSON object {"ok": true}.'}],
+            _CHECK_SCHEMA,
+        )
+    except LlmError as error:
+        raise _refuse(error)
+    if not isinstance(answer, dict) or not isinstance(answer.get("ok"), bool):
+        raise HTTPException(status_code=502, detail="llm_schema_mismatch")
+    return CheckOut(ok=True)
 
 
 # --- the session -------------------------------------------------------------

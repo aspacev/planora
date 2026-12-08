@@ -140,6 +140,17 @@ const PLAIN_CODES = new Set([
   "llm_bad_shape",
   "llm_key_unreadable",
   "llm_failed",
+  // A provider's refusals, told apart by their remedy: another key, a top-up, another
+  // model, a minute's wait.
+  "llm_key_rejected",
+  "llm_no_credit",
+  "llm_model_not_found",
+  "llm_rate_limited",
+  "llm_models_unavailable",
+  // The address of a connection, refused when it is saved.
+  "llm_url_invalid",
+  "llm_url_not_https",
+  "llm_url_private",
   "api_key_required",
   "wrong_step",
   "already_applied",

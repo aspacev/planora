@@ -47,6 +47,32 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/ai/credential/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check Credential
+         * @description One real request to the saved connection — the same kind the interview makes.
+         *
+         *     Listing models proves the key; it does not prove that this model answers in
+         *     a schema, and that is what every AI step here stands on. A model that
+         *     cannot is better found now, in settings, than in the middle of an interview.
+         *     The request goes through the same gates as any other and is counted against
+         *     the same budget: it is a model call like any other.
+         */
+        post: operations["check_credential_api_ai_credential_check_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/ai/limits": {
         parameters: {
             query?: never;
@@ -59,6 +85,49 @@ export interface paths {
          * @description The ceilings of a specification — so that the screen refuses a file before sending it.
          */
         get: operations["read_limits_api_ai_limits_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ai/models": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Read Models
+         * @description The models the typed (or stored) key can reach at the chosen provider.
+         *
+         *     A POST although it reads: the key rides in the body, and a key in a query
+         *     string is a key in every access log on the way.
+         */
+        post: operations["read_models_api_ai_models_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ai/providers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Providers
+         * @description The providers the connection form offers, in the catalogue's order.
+         */
+        get: operations["read_providers_api_ai_providers_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1771,6 +1840,11 @@ export interface components {
             /** Reason */
             reason?: string | null;
         };
+        /** CheckOut */
+        CheckOut: {
+            /** Ok */
+            ok: boolean;
+        };
         /** CommentIn */
         CommentIn: {
             /** Body */
@@ -1788,6 +1862,24 @@ export interface components {
             /** Comments Enabled */
             comments_enabled: boolean;
         };
+        /**
+         * ConnectionIn
+         * @description What names a connection before a model is chosen: where, and with which key.
+         */
+        ConnectionIn: {
+            /**
+             * Api Key
+             * @default
+             */
+            api_key: string;
+            /**
+             * Base Url
+             * @default
+             */
+            base_url: string;
+            /** @default custom */
+            provider: components["schemas"]["LlmProviderKind"];
+        };
         /** CredentialIn */
         CredentialIn: {
             /**
@@ -1795,15 +1887,15 @@ export interface components {
              * @default
              */
             api_key: string;
-            /** Base Url */
+            /**
+             * Base Url
+             * @default
+             */
             base_url: string;
             /** Model */
             model: string;
-            /**
-             * Provider
-             * @default openai
-             */
-            provider: string;
+            /** @default custom */
+            provider: components["schemas"]["LlmProviderKind"];
         };
         /** CredentialOut */
         CredentialOut: {
@@ -1956,6 +2048,16 @@ export interface components {
             /** Spec Max Chars */
             spec_max_chars: number | null;
         };
+        /**
+         * LlmProviderKind
+         * @description Which LLM service an organization is connected to.
+         *
+         *     Each is an OpenAI-compatible API; what differs between them is the address
+         *     and a few request details, held in `app/ai/catalog.py`. `custom` is the same
+         *     protocol at an address the organization types itself.
+         * @enum {string}
+         */
+        LlmProviderKind: "openrouter" | "openai" | "google" | "groq" | "mistral" | "xai" | "custom";
         /** LoginIn */
         LoginIn: {
             /**
@@ -1989,6 +2091,13 @@ export interface components {
         MemberRoleIn: {
             /** Role */
             role: string;
+        };
+        /** ModelOut */
+        ModelOut: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
         };
         /** OrganizationOut */
         OrganizationOut: {
@@ -2243,6 +2352,14 @@ export interface components {
             risks?: string | null;
             /** Role */
             role?: string | null;
+        };
+        /** ProviderOut */
+        ProviderOut: {
+            /** Base Url */
+            base_url: string | null;
+            id: components["schemas"]["LlmProviderKind"];
+            /** Name */
+            name: string;
         };
         /** PublicAddDependency */
         PublicAddDependency: {
@@ -2982,6 +3099,37 @@ export interface operations {
             };
         };
     };
+    check_credential_api_ai_credential_check_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                planora_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CheckOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     read_limits_api_ai_limits_get: {
         parameters: {
             query?: never;
@@ -3000,6 +3148,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LimitsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_models_api_ai_models_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                planora_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConnectionIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModelOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_providers_api_ai_providers_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                planora_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProviderOut"][];
                 };
             };
             /** @description Validation Error */

@@ -124,7 +124,7 @@ export function AiIntake() {
           </button>
           <SpecStart
             text={spec}
-            maxChars={limits.data?.spec_max_chars}
+            maxChars={limits.data?.spec_max_chars ?? undefined}
             reading={readFile.isPending}
             pending={start.isPending}
             onText={setSpec}
@@ -286,6 +286,9 @@ function SpecStart({
           {t("ai.spec.reading")}
         </p>
       )}
+      {/* The count is shown with or without a ceiling: it is how a person sees that the whole
+          document arrived, and not its first page. */}
+      {chars > 0 && maxChars === undefined && <p className="muted">{t("ai.spec.count_only", { chars })}</p>}
       {chars > 0 && maxChars !== undefined && (
         <p className={tooLong ? "error" : "muted"}>
           {t(tooLong ? "ai.spec.too_long" : "ai.spec.count", { chars, limit: maxChars })}

@@ -80,7 +80,8 @@ export function startSession(locale: string, spec = ""): Promise<AiSession> {
 
 export const AI_LIMITS_QUERY_KEY = ["ai", "limits"] as const;
 
-export type AiLimits = { spec_max_bytes: number; spec_max_chars: number };
+/** `spec_max_chars` is null when the installation sets no ceiling on the text — the default. */
+export type AiLimits = { spec_max_bytes: number; spec_max_chars: number | null };
 
 export function readLimits(): Promise<AiLimits> {
   return request<AiLimits>("/api/ai/limits");

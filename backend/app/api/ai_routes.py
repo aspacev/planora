@@ -10,7 +10,7 @@ from app.access import Action, can, parse_role
 from app.ai import intake, usage
 from app.ai.credentials import credential, provider_for, save_credential
 from app.ai.provider import LlmError, LlmProvider
-from app.ai.spec import UPLOAD_PATH, SpecError, extract
+from app.ai.spec import UPLOAD_PATH, SpecError, extract, max_chars
 from app.api.deps import project_granted
 from app.auth import current_user
 from app.config import get_settings
@@ -207,15 +207,16 @@ class StartIn(BaseModel):
     #: languages at once.
     locale: str | None = None
     #: The text of a specification to start from — pasted, or extracted from a
-    #: file by the upload route and shown to the person first. The ceiling is a
-    #: setting and is checked in the intake; the bound here only keeps an absurd
-    #: body from being parsed into a string at all.
-    spec: str = Field(default="", max_length=1_000_000)
+    #: file by the upload route and shown to the person first. Its length is
+    #: checked in the intake, against the settings: a fixed bound here would be
+    #: a second ceiling that disagrees with them.
+    spec: str = ""
 
 
 class LimitsOut(BaseModel):
     spec_max_bytes: int
-    spec_max_chars: int
+    #: None when the installation sets no ceiling on the text — the default.
+    spec_max_chars: int | None
 
 
 @router.get("/limits", response_model=LimitsOut)
@@ -223,7 +224,7 @@ def read_limits(membership: Membership = Depends(_creator)):
     """The ceilings of a specification — so that the screen refuses a file before sending it."""
     settings = get_settings()
     return LimitsOut(
-        spec_max_bytes=settings.ai_max_spec_bytes, spec_max_chars=settings.ai_max_spec_chars
+        spec_max_bytes=settings.ai_max_spec_bytes, spec_max_chars=max_chars()
     )
 
 

@@ -1181,7 +1181,7 @@ def test_the_upload_route_takes_a_file_larger_than_any_form(authed, monkeypatch)
 
     assert response.status_code == 200
     # Every other route keeps the general ceiling.
-    assert authed.post("/api/ai/sessions", json={"spec": "x" * 500}).status_code == 413
+    assert authed.post("/api/projects", json={"name": "x" * 500}).status_code == 413
 
 
 def test_uploading_needs_a_signed_in_member(client):
@@ -1193,10 +1193,51 @@ def test_the_limits_are_told_to_the_screen(authed):
 
     limits = authed.get("/api/ai/limits").json()
 
-    assert limits == {
-        "spec_max_bytes": get_settings().ai_max_spec_bytes,
-        "spec_max_chars": get_settings().ai_max_spec_chars,
-    }
+    # No ceiling on the text unless the installation sets one.
+    assert limits == {"spec_max_bytes": get_settings().ai_max_spec_bytes, "spec_max_chars": None}
+
+
+def test_a_configured_text_ceiling_is_told_to_the_screen(authed, monkeypatch):
+    from app.config import get_settings
+
+    monkeypatch.setattr(get_settings(), "ai_max_spec_chars", 10, raising=False)
+
+    assert authed.get("/api/ai/limits").json()["spec_max_chars"] == 10
+
+
+def test_a_long_specification_starts_a_session_by_default(authed, db, org, monkeypatch):
+    """Longer than every ceiling the text used to have, and than the ordinary body ceiling."""
+    import app.api.ai_routes as routes
+    from app.config import get_settings
+
+    provider = RecordedProvider([QUESTION])
+    monkeypatch.setattr(routes, "provider_for", lambda db, org: provider)
+    long_spec = "Требование к системе. " * 60_000
+    assert len(long_spec.encode()) > get_settings().max_body_bytes
+
+    started = authed.post("/api/ai/sessions", json={"locale": "ru", "spec": long_spec})
+
+    assert started.status_code == 201
+    assert started.json()["spec_chars"] == len(long_spec.strip())
+
+
+def test_without_a_text_ceiling_the_text_is_still_bounded_by_the_file_size(
+    db, org, user, monkeypatch
+):
+    """A compressed file must not unpack into more text than a plain file could carry."""
+    from app.config import get_settings
+
+    monkeypatch.setattr(get_settings(), "ai_max_spec_bytes", 100, raising=False)
+
+    with pytest.raises(SpecError) as error:
+        spec_module.extract("tz.docx", _docx(_paragraph("x" * 5000)))
+    assert error.value.code == "spec_too_long"
+
+    provider = RecordedProvider([QUESTION])
+    with pytest.raises(intake.IntakeError) as refused:
+        intake.start(db, org=org, user=user, locale="ru", provider=provider, spec="x" * 5000)
+    assert refused.value.code == "spec_too_long"
+    assert provider.calls == []
 
 
 def test_a_session_starts_from_a_specification_over_http(authed, db, org, monkeypatch):

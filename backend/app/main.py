@@ -9,6 +9,7 @@ from urllib.parse import urlsplit
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
+from app.ai.spec import START_PATH as SPEC_START_PATH
 from app.ai.spec import UPLOAD_PATH as SPEC_UPLOAD_PATH
 from app.config import get_settings
 
@@ -174,9 +175,12 @@ async def reject_oversized_bodies(request: Request, call_next):
     # A specification upload is a file, not a form: a Word document with a few
     # pictures is larger than any JSON body will ever be. It gets its own
     # ceiling on its one path instead of raising the ceiling for every route.
+    # Starting a session carries the text extracted from that file, so it gets
+    # the same ceiling: a text the upload returned must not be refused on the
+    # way back.
     ceiling = (
         settings.ai_max_spec_bytes
-        if request.url.path == SPEC_UPLOAD_PATH
+        if request.url.path in (SPEC_UPLOAD_PATH, SPEC_START_PATH)
         else settings.max_body_bytes
     )
     length = request.headers.get("content-length")

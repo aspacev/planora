@@ -1954,7 +1954,7 @@ export interface components {
             /** Spec Max Bytes */
             spec_max_bytes: number;
             /** Spec Max Chars */
-            spec_max_chars: number;
+            spec_max_chars: number | null;
         };
         /** LoginIn */
         LoginIn: {

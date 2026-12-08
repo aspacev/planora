@@ -455,6 +455,22 @@ describe("старт с технического задания", () => {
     expect(uploaded).toBe(false);
   });
 
+  it("без лимита на текст длинное ТЗ можно разобрать, и счётчик показывает только длину", async () => {
+    aiFixtures();
+    server.use(
+      http.get("/api/ai/limits", () =>
+        HttpResponse.json({ spec_max_bytes: 4_000_000, spec_max_chars: null }),
+      ),
+    );
+    renderApp({ route: "/projects/new/ai" });
+    const field = await screen.findByLabelText("Текст ТЗ");
+
+    fireEvent.change(field, { target: { value: "я".repeat(5000) } });
+
+    expect(await screen.findByText("Знаков: 5000")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Разобрать ТЗ" })).toBeEnabled();
+  });
+
   it("текст длиннее лимита не даёт начать и говорит, насколько он длиннее", async () => {
     aiFixtures();
     renderApp({ route: "/projects/new/ai" });

@@ -917,6 +917,7 @@
       "text": "Specification text",
       "reading": "Reading the file…",
       "count": "Characters: {chars} of {limit}",
+      "count_only": "Characters: {chars}",
       "too_long": "Characters: {chars} of {limit}. Shorten the text — keep the sections with requirements",
       "start": "Process the specification",
       "interview_hint": "The questions are only about what the specification leaves out. If it covers everything, press “Enough, generate it”"

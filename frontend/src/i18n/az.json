@@ -917,6 +917,7 @@
       "text": "Texniki tapşırığın mətni",
       "reading": "Fayl oxunur…",
       "count": "Simvol: {chars} / {limit}",
+      "count_only": "Simvol: {chars}",
       "too_long": "Simvol: {chars} / {limit}. Mətni qısaldın — tələblər olan bölmələri saxlayın",
       "start": "Texniki tapşırığı emal et",
       "interview_hint": "Suallar yalnız texniki tapşırıqda olmayanlar barədədir. Hər şey təsvir olunubsa, «Bəsdir, generasiya et» düyməsini basın"

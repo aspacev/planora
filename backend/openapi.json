@@ -702,8 +702,15 @@
             "type": "integer"
           },
           "spec_max_chars": {
-            "title": "Spec Max Chars",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Spec Max Chars"
           }
         },
         "required": [
@@ -2567,7 +2574,6 @@
           },
           "spec": {
             "default": "",
-            "maxLength": 1000000,
             "title": "Spec",
             "type": "string"
           }
